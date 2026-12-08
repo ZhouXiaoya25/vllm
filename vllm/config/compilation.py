@@ -26,7 +26,6 @@ from vllm.utils.import_utils import resolve_obj_by_qualname
 if TYPE_CHECKING:
     from vllm.config import VllmConfig
     from vllm.v1.attention.backend import AttentionCGSupport
-    from vllm.v1.kv_cache_interface import KVCacheConfig
 else:
     VllmConfig = object
 
@@ -1590,9 +1589,6 @@ class CompilationConfig:
         min_cg_support: "AttentionCGSupport",
         min_cg_attn_backend: str | None,
         uniform_decode_query_len: int = 1,
-        kv_cache_config: "KVCacheConfig | None" = None,
-        max_num_reqs: int | None = None,
-        is_profiling: bool = False,
         piecewise_capture_available: bool = True,
     ) -> CUDAGraphMode:
         """Resolve the CUDA Graphs mode the attention backends can support.
@@ -1707,30 +1703,6 @@ class CompilationConfig:
                 f"support:{min_cg_support}) "
                 "; please try cudagraph_mode=PIECEWISE, "
                 "and make sure compilation mode is VLLM_COMPILE"
-            )
-
-        # For Mamba models with FULL decode cudagraphs, each decode
-        # sequence needs one Mamba cache block. The decode cudagraph
-        # dispatcher already caps batch sizes at max_num_seqs, so we just
-        # need to verify that enough blocks exist. Raising here instead
-        # of silently capping cudagraph_capture_sizes avoids unintended
-        # restrictions on PIECEWISE (prefill) cudagraphs.
-        # See: https://github.com/vllm-project/vllm/issues/34094
-        if (
-            kv_cache_config is not None
-            and max_num_reqs is not None
-            and cudagraph_mode.has_full_cudagraphs()
-            and not is_profiling
-            and kv_cache_config.has_mamba_layers
-            and max_num_reqs > kv_cache_config.num_blocks
-        ):
-            raise ValueError(
-                f"max_num_seqs ({max_num_reqs}) exceeds available Mamba cache "
-                f"blocks ({kv_cache_config.num_blocks}). Each decode sequence "
-                "requires one Mamba cache block, so CUDA graph capture cannot "
-                "proceed. Please lower max_num_seqs to at most "
-                f"{kv_cache_config.num_blocks} or increase "
-                "gpu_memory_utilization."
             )
 
         self.cudagraph_mode = cudagraph_mode
